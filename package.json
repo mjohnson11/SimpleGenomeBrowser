@@ -1,6 +1,6 @@
 {
   "name": "simple-genome-browser",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Interactive, lightweight genome browser for web applications",
   "type": "module",
   "main": "index.js",

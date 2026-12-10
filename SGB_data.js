@@ -104,23 +104,21 @@ class baseData {
       return;
     }
 
-    const exp_span = this.sgb.expanded_domain[1] - this.sgb.expanded_domain[0];
-    if (exp_span >= this.sgb.contig_len - 1) {
-      this.filt_data = this.contig_filt;
-      return;
-    }
-
-    this.region_start = this.sgb.circular_coordinate(this.sgb.expanded_domain[0]);
-    this.region_end = this.sgb.circular_coordinate(this.sgb.expanded_domain[1]);
-
-    if (this.sgb.circular && (this.sgb.expanded_domain_includes_zero || this.region_start > this.region_end)) {
-      this.filt_data = this.contig_filt
-        .params({ pc: this.pos_col, region_end: this.region_end, region_start: this.region_start })
-        .filter((d, $) => (d[$.pc] <= $.region_end) || (d[$.pc] >= $.region_start));
+    const intervals = this.sgb.get_region_intervals();
+    if (intervals.length === 1) {
+      const [start, end] = intervals[0];
+      if (start <= 0 && end >= this.sgb.contig_len) {
+        this.filt_data = this.contig_filt;
+      } else {
+        this.filt_data = this.contig_filt
+          .params({ pc: this.pos_col, start, end })
+          .filter((d, $) => (d[$.pc] >= $.start) && (d[$.pc] <= $.end));
+      }
     } else {
+      const [[s1, e1], [s2, e2]] = intervals;
       this.filt_data = this.contig_filt
-        .params({ pc: this.pos_col, region_end: this.region_end, region_start: this.region_start })
-        .filter((d, $) => (d[$.pc] <= $.region_end) && (d[$.pc] >= $.region_start));
+        .params({ pc: this.pos_col, s1, e1, s2, e2 })
+        .filter((d, $) => ((d[$.pc] >= $.s1) && (d[$.pc] <= $.e1)) || ((d[$.pc] >= $.s2) && (d[$.pc] <= $.e2)));
     }
   }
 
@@ -131,23 +129,21 @@ class baseData {
       return;
     }
 
-    const exp_span = this.sgb.expanded_domain[1] - this.sgb.expanded_domain[0];
-    if (exp_span >= this.sgb.contig_len - 1) {
-      this.filt_data = this.contig_filt;
-      return;
-    }
-
-    this.region_start = this.sgb.circular_coordinate(this.sgb.expanded_domain[0]);
-    this.region_end = this.sgb.circular_coordinate(this.sgb.expanded_domain[1]);
-
-    if (this.sgb.circular && (this.sgb.expanded_domain_includes_zero || this.region_start > this.region_end)) {
-      this.filt_data = this.contig_filt
-        .params({ sc: this.start_col, ec: this.end_col, end: this.region_end, start: this.region_start })
-        .filter((d, $) => (d[$.sc] <= $.end) || (d[$.ec] >= $.start) || (d[$.ec] < d[$.sc]));
+    const intervals = this.sgb.get_region_intervals();
+    if (intervals.length === 1) {
+      const [start, end] = intervals[0];
+      if (start <= 0 && end >= this.sgb.contig_len) {
+        this.filt_data = this.contig_filt;
+      } else {
+        this.filt_data = this.contig_filt
+          .params({ sc: this.start_col, ec: this.end_col, start, end, circ: this.sgb.circular })
+          .filter((d, $) => ((d[$.sc] <= $.end) && (d[$.ec] >= $.start)) || ($.circ && (d[$.ec] < d[$.sc]) && ((d[$.sc] <= $.end) || (d[$.ec] >= $.start))));
+      }
     } else {
+      const [[, e1], [s2]] = intervals;
       this.filt_data = this.contig_filt
-        .params({ sc: this.start_col, ec: this.end_col, end: this.region_end, start: this.region_start, circ: this.sgb.circular })
-        .filter((d, $) => ((d[$.sc] <= $.end) && (d[$.ec] >= $.start)) || ($.circ && (d[$.ec] < d[$.sc]) && ((d[$.sc] <= $.end) || (d[$.ec] >= $.start))));
+        .params({ sc: this.start_col, ec: this.end_col, e1, s2 })
+        .filter((d, $) => (d[$.sc] <= $.e1) || (d[$.ec] >= $.s2) || (d[$.ec] < d[$.sc]));
     }
   }
 }
@@ -414,25 +410,16 @@ class staticParquetPointData extends baseData {
       valid_end--;
     }
 
-    const exp_span = this.sgb.expanded_domain[1] - this.sgb.expanded_domain[0];
-    const region_start = this.sgb.circular ? this.sgb.circular_coordinate(this.sgb.expanded_domain[0]) : this.sgb.expanded_domain[0];
-    const region_end = this.sgb.circular ? this.sgb.circular_coordinate(this.sgb.expanded_domain[1]) : this.sgb.expanded_domain[1];
-
+    const region_intervals = this.sgb.get_region_intervals();
     const intervals = [];
-    if (exp_span >= this.sgb.contig_len - 1) {
-      intervals.push([c_start, valid_end]);
-    } else if (this.sgb.circular && (this.sgb.expanded_domain_includes_zero || region_start > region_end)) {
-      const i1_start = bisect_left(pos_arr, 0, c_start, valid_end);
-      const i1_end = bisect_right(pos_arr, region_end, c_start, valid_end);
-      if (i1_start < i1_end) intervals.push([i1_start, i1_end]);
-
-      const i2_start = bisect_left(pos_arr, region_start, c_start, valid_end);
-      const i2_end = bisect_right(pos_arr, this.sgb.contig_len, c_start, valid_end);
-      if (i2_start < i2_end) intervals.push([i2_start, i2_end]);
-    } else {
-      const i_start = bisect_left(pos_arr, region_start, c_start, valid_end);
-      const i_end = bisect_right(pos_arr, region_end, c_start, valid_end);
-      if (i_start < i_end) intervals.push([i_start, i_end]);
+    for (const [lo, hi] of region_intervals) {
+      if (lo <= 0 && hi >= this.sgb.contig_len) {
+        intervals.push([c_start, valid_end]);
+      } else {
+        const i_start = bisect_left(pos_arr, lo, c_start, valid_end);
+        const i_end = bisect_right(pos_arr, hi, c_start, valid_end);
+        if (i_start < i_end) intervals.push([i_start, i_end]);
+      }
     }
 
     const filt_rows = [];
@@ -623,31 +610,27 @@ class staticParquetFeatureData extends baseData {
       valid_end--;
     }
 
-    const exp_span = this.sgb.expanded_domain[1] - this.sgb.expanded_domain[0];
-    const region_start = this.sgb.circular ? this.sgb.circular_coordinate(this.sgb.expanded_domain[0]) : this.sgb.expanded_domain[0];
-    const region_end = this.sgb.circular ? this.sgb.circular_coordinate(this.sgb.expanded_domain[1]) : this.sgb.expanded_domain[1];
-
-    const is_full_span = exp_span >= this.sgb.contig_len - 1;
-    const is_wrapped = this.sgb.circular && (this.sgb.expanded_domain_includes_zero || region_start > region_end);
-
+    const region_intervals = this.sgb.get_region_intervals();
     const filt_rows = [];
-    if (is_full_span) {
+    if (region_intervals.length === 1 && region_intervals[0][0] <= 0 && region_intervals[0][1] >= this.sgb.contig_len) {
       for (let i = c_start; i < valid_end; i++) {
         const row = {};
         for (const col of needed_cols) row[col] = this._columns[col][i];
         filt_rows.push(row);
       }
-    } else if (is_wrapped) {
+    } else if (region_intervals.length === 2) {
+      const [[, e1], [s2]] = region_intervals;
       for (let i = c_start; i < valid_end; i++) {
         const b = begin_arr[i];
         const e = end_arr[i];
-        if (b <= region_end || e >= region_start || e < b) {
+        if (b <= e1 || e >= s2 || e < b) {
           const row = {};
           for (const col of needed_cols) row[col] = this._columns[col][i];
           filt_rows.push(row);
         }
       }
     } else {
+      const [region_start, region_end] = region_intervals[0];
       const max_i = bisect_right(begin_arr, region_end, c_start, valid_end);
       for (let i = c_start; i < max_i; i++) {
         const e = end_arr[i];

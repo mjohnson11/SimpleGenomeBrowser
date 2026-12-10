@@ -387,7 +387,7 @@ class SimpleGenomeBrowser {
     self.x_scale = d3.scaleLinear().range(self.layout.x_range).domain(self.domain);
     self.x_axis = d3.axisTop(self.x_scale)
       .ticks(6)
-      .tickFormat(self.circular_coordinate);
+      .tickFormat(self.normalize_coordinate);
     self.x_ax_element = self.controls_svg.append('g')
       .attr('class', 'axis')
       .attr('transform', `translate(0, ${self.layout.top + self.layout.track_axis_top})`)
@@ -704,7 +704,7 @@ class SimpleGenomeBrowser {
         self.tmp_scale = d3.scaleLinear().range(self.layout.x_range).domain(self.domain);
         self.tmp_axis = d3.axisTop(self.tmp_scale)
           .ticks(6)
-          .tickFormat(self.circular_coordinate);
+          .tickFormat(self.normalize_coordinate);
       })
       .on('drag', function(e) {
         const x_pos = self.x_scale.invert(e.x);
@@ -805,6 +805,14 @@ class SimpleGenomeBrowser {
     return d < 0 ? (this.contig_len + (d % this.contig_len)) % this.contig_len : d % this.contig_len;
   }
 
+  /**
+   * Normalizes a coordinate for the current contig: wraps via `circular_coordinate`
+   * if the contig is circular, otherwise returns `d` unchanged.
+   */
+  normalize_coordinate = (d) => {
+    return this.circular ? this.circular_coordinate(d) : d;
+  }
+
   unwrap_coordinate(coordinate) {
     if (!this.circular || !this.contig_len) return coordinate;
     const view_mid = (this.domain[0] + this.domain[1]) / 2;
@@ -844,7 +852,7 @@ class SimpleGenomeBrowser {
    */
   get_pixel_coordinate(px, wrap = true) {
     const raw = this.x_scale.invert(px - this.w);
-    return (wrap && this.circular) ? this.circular_coordinate(raw) : raw;
+    return wrap ? this.normalize_coordinate(raw) : raw;
   }
 
   /**
@@ -856,6 +864,27 @@ class SimpleGenomeBrowser {
       this.x_scale.invert(-this.w),
       this.x_scale.invert(2 * this.w)
     ];
+  }
+
+  /**
+   * Returns 1 or 2 non-wrapping [start, end] intervals within [0, contig_len]
+   * covering `this.expanded_domain` (2 intervals only when a circular contig
+   * wraps across the origin).
+   */
+  get_region_intervals() {
+    const [e0, e1] = this.expanded_domain;
+    if (e1 - e0 >= this.contig_len - 1) {
+      return [[0, this.contig_len]];
+    }
+    if (!this.circular) {
+      return [[Math.max(0, e0), Math.min(this.contig_len, e1)]];
+    }
+    const start = this.circular_coordinate(e0);
+    const end = this.circular_coordinate(e1);
+    if (this.expanded_domain_includes_zero || start > end) {
+      return [[0, end], [start, this.contig_len]];
+    }
+    return [[start, end]];
   }
 
   get_domain(proposed_domain) {
@@ -893,8 +922,8 @@ class SimpleGenomeBrowser {
     this.expanded_domain = this.get_domain([d[0] - buffer_bp, d[1] + buffer_bp]);
     this.expanded_domain_includes_zero = this.expanded_domain[0] < 0;
 
-    this.region_start = this.circular_coordinate(this.expanded_domain[0]);
-    this.region_end = this.circular_coordinate(this.expanded_domain[1]);
+    this.region_start = this.normalize_coordinate(this.expanded_domain[0]);
+    this.region_end = this.normalize_coordinate(this.expanded_domain[1]);
   }
 
   /**
@@ -930,16 +959,16 @@ class SimpleGenomeBrowser {
     if (this.domain_wid >= this.contig_len) {
       return seq;
     }
-    const start_coord = Math.floor(this.circular_coordinate(this.domain[0]));
-    const end_coord = Math.ceil(this.circular_coordinate(this.domain[1]));
+    const start_coord = Math.floor(this.normalize_coordinate(this.domain[0]));
+    const end_coord = Math.ceil(this.normalize_coordinate(this.domain[1]));
     return this.get_sequence(start_coord, end_coord, this.contig, '+');
   }
 
   get_share_url() {
     const params = new URLSearchParams();
     params.set('contig', this.contig);
-    params.set('start', Math.round(this.circular_coordinate(this.domain[0])));
-    params.set('end', Math.round(this.circular_coordinate(this.domain[1])));
+    params.set('start', Math.round(this.normalize_coordinate(this.domain[0])));
+    params.set('end', Math.round(this.normalize_coordinate(this.domain[1])));
     for (const [key, val] of Object.entries(this.saved_state)) {
       if (val !== undefined && val !== null) {
         params.set(key, Array.isArray(val) ? val.join(',') : val);

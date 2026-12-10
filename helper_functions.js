@@ -381,15 +381,7 @@ function sidebar_morgan_info(sgb, gene_object, orgId = null) {
         sgb.sidebar_div.append('p').html('No AA sequence available');
       }
     }
-    if (effective_orgId) {
-      sgb.sidebar_div.append('p').append('a')
-        .attr('href', `https://fit.genomics.lbl.gov/cgi-bin/singleFit.cgi?orgId=${effective_orgId}&locusId=${locusId}&showAll=1`)
-        .attr('target', '_blank')
-        .html('Fitness Data')
-      sgb.sidebar_div.append('p').append('a')
-        .attr('href', `https://fit.genomics.lbl.gov/cgi-bin/cofit.cgi?orgId=${effective_orgId}&locusId=${locusId}`)
-        .attr('target', '_blank')
-        .html('Cofitness')
+    if (effective_orgId && !String(effective_orgId).includes('ECRC')) {
       sgb.sidebar_div.append('p').append('a')
         .attr('href', `https://fit.genomics.lbl.gov/cgi-bin/domains.cgi?orgId=${effective_orgId}&locusId=${locusId}`)
         .attr('target', '_blank')
